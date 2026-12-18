@@ -428,6 +428,68 @@ func (h *Handler) bucketResource(w http.ResponseWriter, r *http.Request, name st
 	}
 }
 
+// GCS bucket name length bounds. See
+// https://cloud.google.com/storage/docs/buckets#naming
+const (
+	minBucketNameLen       = 3
+	maxBucketNameLen       = 63
+	maxDottedBucketNameLen = 222
+)
+
+// validBucketName reports whether name satisfies GCS bucket naming rules:
+// lowercase letters, digits, '-', '_' and '.', beginning and ending with a
+// letter or digit; 3-63 chars, or up to 222 chars if it contains dots and
+// each dot-separated component is 1-63 chars.
+func validBucketName(name string) bool {
+	if !validBucketNameLen(name) {
+		return false
+	}
+
+	for i := 0; i < len(name); i++ {
+		if !validBucketNameChar(name, i) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// validBucketNameLen reports whether name has a legal length: 3-63 chars
+// without dots, or 3-222 chars with every dot-separated component 1-63 chars.
+func validBucketNameLen(name string) bool {
+	if !strings.Contains(name, ".") {
+		return len(name) >= minBucketNameLen && len(name) <= maxBucketNameLen
+	}
+
+	if len(name) < minBucketNameLen || len(name) > maxDottedBucketNameLen {
+		return false
+	}
+
+	for _, part := range strings.Split(name, ".") {
+		if len(part) < 1 || len(part) > maxBucketNameLen {
+			return false
+		}
+	}
+
+	return true
+}
+
+// validBucketNameChar reports whether name[i] is legal at its position: a
+// lowercase alphanumeric anywhere, or an interior-only '-', '_' or '.'.
+func validBucketNameChar(name string, i int) bool {
+	c := name[i]
+
+	if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' {
+		return true
+	}
+
+	if c != '-' && c != '_' && c != '.' {
+		return false
+	}
+
+	return i != 0 && i != len(name)-1
+}
+
 func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request) {
 	var body bucketResource
 
@@ -435,8 +497,8 @@ func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if body.Name == "" {
-		writeError(w, http.StatusBadRequest, "invalid", "bucket name required")
+	if !validBucketName(body.Name) {
+		writeError(w, http.StatusBadRequest, "invalid", "Invalid bucket name: '"+body.Name+"'")
 		return
 	}
 
